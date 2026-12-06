@@ -29,13 +29,20 @@ def main(df_cons=None):
     print(f"Total marcado como recuperado (sem coordenada original): {mask_recuperados.sum():,}")
 
     df_recup = df_cons.loc[mask_recuperados].copy()
+    if "elegivel_estatistica_m2" in df_recup.columns:
+        elig_mask = pd.to_numeric(df_recup["elegivel_estatistica_m2"], errors="coerce") == 1
+        df_recup["_m2_elig"] = df_recup["preco_m2_privativo_corrigido"].where(elig_mask)
+    else:
+        df_recup["_m2_elig"] = df_recup["preco_m2_privativo_corrigido"].where(
+            df_recup["preco_m2_privativo_corrigido"].between(800, 45000)
+        )
 
     relatorio_edificios = (
         df_recup.groupby(["bairro_padronizado", "endereco_edificio", "logradouro_canonico", "metodo_geolocalizacao"])
         .agg(
             total_transacoes=("valor_avaliacao_corrigido", "count"),
             total_revendas=("eh_revenda", lambda s: pd.Series(s).fillna(False).astype(bool).sum()),
-            m2_privativo_medio=("preco_m2_privativo_corrigido", "mean"),
+            m2_privativo_medio=("_m2_elig", "mean"),
             valor_medio_corrigido=("valor_avaliacao_corrigido", "mean"),
             area_privativa_media=("area_privativa_estimada", "mean"),
             latitude=("latitude", "first"),

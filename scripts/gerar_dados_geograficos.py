@@ -45,7 +45,10 @@ def main():
     print(f"Base com endereços detalhados salva em: {OUTPUT_ENDERECOS}")
     
     # Agrupar por Edifício / Número de Logradouro (ex: condomínios / prédios específicos)
-    valid_m2 = df[(df['preco_m2_privativo_corrigido'] > 500) & (df['preco_m2_privativo_corrigido'] < 30000)].copy()
+    if 'elegivel_estatistica_m2' in df.columns:
+        valid_m2 = df[pd.to_numeric(df['elegivel_estatistica_m2'], errors='coerce') == 1].copy()
+    else:
+        valid_m2 = df[(df['preco_m2_privativo_corrigido'] > 800) & (df['preco_m2_privativo_corrigido'] < 45000)].copy()
     
     predios = valid_m2.groupby(['endereco_edificio', 'bairro_padronizado', 'logradouro_fmt', 'numero_fmt']).agg(
         total_transacoes=('valor_avaliacao_corrigido', 'count'),

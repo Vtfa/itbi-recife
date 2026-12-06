@@ -105,9 +105,14 @@ def build_sqlite_db(df=None, compress_gz=True):
         df["ordem_venda"] = 1
     if "metodo_geolocalizacao" not in df.columns:
         df["metodo_geolocalizacao"] = "Original da Prefeitura"
+    if "elegivel_estatistica_m2" not in df.columns:
+        df["elegivel_estatistica_m2"] = (
+            df["preco_m2_privativo_corrigido"].between(800, 45000)
+            & (df["area_privativa_estimada"] >= 12)
+        ).astype(int)
 
     # Tipagem numérica segura
-    for num_col in ["ano_construcao", "latitude", "longitude"]:
+    for num_col in ["ano_construcao", "latitude", "longitude", "elegivel_estatistica_m2"]:
         if num_col in df.columns:
             df[num_col] = pd.to_numeric(df[num_col], errors="coerce")
 
@@ -130,9 +135,12 @@ def build_sqlite_db(df=None, compress_gz=True):
     cursor.execute("CREATE INDEX idx_data ON transacoes(data_transacao);")
     cursor.execute("CREATE INDEX idx_coords ON transacoes(latitude, longitude);")
     cursor.execute("CREATE INDEX idx_revendas ON transacoes(eh_revenda, total_vendas_imovel);")
+    cursor.execute("CREATE INDEX idx_elegivel_m2 ON transacoes(elegivel_estatistica_m2);")
 
-    # Tabela agregada de edifícios
-    # Prioriza 'Original da Prefeitura' se houver ao menos uma coordenada original no prédio
+    # Tabela agregada de edifícios:
+    # - Prioriza unidades elegíveis (exclui vagas avulsas, glebas e cessões parciais de fração) no cálculo do m²,
+    #   mantendo fallback para endereços especiais para não perder buscabilidade.
+    # - Prioriza 'Original da Prefeitura' se houver ao menos uma coordenada original no prédio.
     cursor.execute("""
     CREATE TABLE edifcios_resumo AS
     SELECT
@@ -143,11 +151,29 @@ def build_sqlite_db(df=None, compress_gz=True):
         numero_fmt,
         COUNT(*) as total_transacoes,
         SUM(CASE WHEN eh_revenda = 1 THEN 1 ELSE 0 END) as total_revendas,
-        ROUND(AVG(preco_m2_privativo_corrigido), 2) as m2_privativo_medio,
-        ROUND(AVG(valor_avaliacao_corrigido), 2) as valor_medio_corrigido,
+        ROUND(
+            COALESCE(
+                AVG(CASE WHEN elegivel_estatistica_m2 = 1 THEN preco_m2_privativo_corrigido END),
+                AVG(preco_m2_privativo_corrigido)
+            ),
+            2
+        ) as m2_privativo_medio,
+        ROUND(
+            COALESCE(
+                AVG(CASE WHEN elegivel_estatistica_m2 = 1 THEN valor_avaliacao_corrigido END),
+                AVG(valor_avaliacao_corrigido)
+            ),
+            2
+        ) as valor_medio_corrigido,
         ROUND(MIN(valor_avaliacao_corrigido), 2) as valor_min_corrigido,
         ROUND(MAX(valor_avaliacao_corrigido), 2) as valor_max_corrigido,
-        ROUND(AVG(area_privativa_estimada), 2) as area_privativa_media,
+        ROUND(
+            COALESCE(
+                AVG(CASE WHEN elegivel_estatistica_m2 = 1 THEN area_privativa_estimada END),
+                AVG(area_privativa_estimada)
+            ),
+            2
+        ) as area_privativa_media,
         AVG(latitude) as latitude,
         AVG(longitude) as longitude,
         CASE
@@ -156,7 +182,7 @@ def build_sqlite_db(df=None, compress_gz=True):
             ELSE MAX(metodo_geolocalizacao)
         END as metodo_geolocalizacao
     FROM transacoes
-    WHERE preco_m2_privativo_corrigido > 500 AND preco_m2_privativo_corrigido < 35000
+    WHERE preco_m2_privativo_corrigido > 0 AND preco_m2_privativo_corrigido < 100000
     GROUP BY cod_logradouro, numero_fmt, bairro_padronizado;
     """)
 

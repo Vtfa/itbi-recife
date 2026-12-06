@@ -102,14 +102,20 @@ class ITBIHandler(BaseHTTPRequestHandler):
     def handle_bairros(self):
         conn = self.get_db()
         cursor = conn.cursor()
-        cursor.execute("""
+        cols = {c[1] for c in cursor.execute("PRAGMA table_info(transacoes)").fetchall()}
+        where_clause = (
+            "WHERE elegivel_estatistica_m2 = 1"
+            if "elegivel_estatistica_m2" in cols
+            else "WHERE preco_m2_privativo_corrigido > 800 AND preco_m2_privativo_corrigido < 45000"
+        )
+        cursor.execute(f"""
             SELECT 
                 bairro_padronizado as bairro,
                 COUNT(*) as total_transacoes,
                 ROUND(AVG(preco_m2_privativo_corrigido), 2) as m2_medio,
                 ROUND(AVG(valor_avaliacao_corrigido), 2) as valor_medio
             FROM transacoes
-            WHERE preco_m2_privativo_corrigido > 500 AND preco_m2_privativo_corrigido < 35000
+            {where_clause}
             GROUP BY bairro_padronizado
             HAVING total_transacoes >= 5
             ORDER BY total_transacoes DESC
